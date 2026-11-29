@@ -7,6 +7,13 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 
+from .base import HALLMARK_GROUPINGS
+
+CUSTOM_GROUP_LABELS = {
+    "Cellular Component": "Cell.\nComp.",
+    "Proliferation (Cell Cycle)": "Proliferation\n(Cell Cycle)",
+}
+
 
 class GSEABarPlots:
 
@@ -41,23 +48,27 @@ class GSEABarPlots:
             default="Zero NES"
         )
 
+        df["group"] = df["term"].map(HALLMARK_GROUPINGS)
+
         # Count perturbations per pathway and category, sort by # significant
         counts = (
-            df.groupby(["term", "category"])
+            df.groupby(["group", "term", "category"])
               .size()
               .unstack(fill_value=0)
+              .sort_index(level=["group", "term"])
         )
 
         counts = counts.reindex(columns=categories.keys(), fill_value=0)
 
         fig, ax = plt.subplots(figsize=(max(12, len(counts) * 0.35), 7))
+        x = np.arange(len(counts))
         bottom = np.zeros(len(counts))
 
         for category, color in categories.items():
-            values = counts[category].values
+            values = counts[category].to_numpy()
 
             ax.bar(
-                counts.index,
+                x,
                 values,
                 bottom=bottom,
                 label=category,
@@ -68,11 +79,50 @@ class GSEABarPlots:
 
             bottom += values
 
-        ax.set_xlabel("Pathway")
-        ax.set_ylabel(f"# of NES Scores by {group}", labelpad=15)
-        ax.set_title(f"NES Scores by {group} per pathway (CP10K)", pad=15)
+        ax.set_xticks(x)
+        ax.set_xticklabels(
+            counts.index.get_level_values("term"),
+            rotation=90,
+            ha="center",
+            fontsize=8
+        )
 
-        plt.xticks(rotation=90, ha="center", fontsize=8)
+        # Identify group boundaries and positions
+        group_sizes = counts.groupby(level="group", sort=False).size()
+
+        boundaries = group_sizes.cumsum().to_numpy()[:-1]
+
+        for boundary in boundaries:
+            ax.axvline(boundary - 0.5, color="black", linewidth=1, alpha=0.6)
+
+        # Set fixed x limits so both axes align exactly
+        ax.set_xlim(-0.5, len(counts) - 0.5)
+
+        # Add horizontal group labels
+        ax_top = ax.twiny()
+        ax_top.set_xlim(ax.get_xlim())
+
+        starts = group_sizes.cumsum().shift(fill_value=0)
+        group_centers = starts + (group_sizes - 1) / 2
+
+        ax_top.set_xticks(group_centers.to_numpy())
+        ax_top.set_xticklabels(
+            [CUSTOM_GROUP_LABELS.get(name, name) for name in group_sizes.index],
+            rotation=0,
+            ha="center",
+            va="bottom",
+            fontsize=9
+        )
+
+        ax_top.tick_params(axis="x", length=0, pad=5)
+
+        ax_top.spines["bottom"].set_visible(False)
+        ax_top.spines["left"].set_visible(False)
+        ax_top.spines["right"].set_visible(False)
+
+        ax.set_xlabel("Pathway", fontweight='bold')
+        ax.set_ylabel(f"# of NES Scores by {group}", labelpad=15, fontweight='bold')
+        ax.set_title(f"NES Scores by {group} per pathway (CP10K)", pad=15, fontweight='bold')
         ax.margins(x=0.01, y=0.01)
 
         handles, labels = ax.get_legend_handles_labels()
@@ -82,13 +132,13 @@ class GSEABarPlots:
             labels[::-1],
             title="Significance / NES",
             bbox_to_anchor=(1.02, 1),
-            loc="upper left"
+            loc="upper left",
         )
 
         ax.grid(axis="x", alpha=0.2)
         ax.set_axisbelow(True)
 
-        plt.tight_layout()
+        fig.subplots_adjust(top=0.78, bottom=0.25)
         plt.savefig(self.__output_dir / filename, dpi=300, bbox_inches="tight")
         plt.close(fig)
 
