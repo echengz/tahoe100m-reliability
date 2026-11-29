@@ -168,10 +168,6 @@ class GSEARadialHeatmaps(GSEAHeatmaps):
 
         if label_radius is None:
             label_radius = self.__outer_radius + 20
-            # if self.__detailed:
-            #     label_radius = self.__outer_radius + 15
-            # else:
-            #     label_radius = self.__outer_radius + 9
 
         if linewidth is None:
             if self.__detailed:
@@ -442,7 +438,6 @@ class GSEARadialHeatmaps(GSEAHeatmaps):
 
             # MOA label outside the outer radius
             # give enough space for long MOA names
-            # if self.__detailed:
             if len(sectors) > 10:
                 moa = moa.replace(' ', '\n')
 
