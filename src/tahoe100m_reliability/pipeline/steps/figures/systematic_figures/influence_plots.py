@@ -19,13 +19,19 @@ log = logging.getLogger(__name__)
 class InfluenceSystematicFigures(BaseSystematicFigures):
 
     def __init__(
-        self, systema_dir: Path, output_dir: Path, mode: str, organ_by_cell_line: dict
+        self,
+        systema_dir: Path,
+        output_dir: Path,
+        mode: str,
+        organ_by_cell_line: dict,
+        detailed: bool = False,
     ) -> None:
         """Initializer."""
         super().__init__(systema_dir, output_dir)
 
         self.mode = mode
         self.organ_by_cell_line = organ_by_cell_line
+        self.__detailed = detailed
 
     def __get_top_genes(
         self,
@@ -247,7 +253,6 @@ class InfluenceSystematicFigures(BaseSystematicFigures):
         top_n: int = 5,
         ranking_col: str = 'total_influence_abs',
         group: str = 'cell_line_id',
-        label_organs: bool = True,
         target_cell_lines: list | None = None,
         outfile: Path | None = None
     ):
@@ -388,7 +393,7 @@ class InfluenceSystematicFigures(BaseSystematicFigures):
             fontweight='bold'
         )
 
-        if group == 'cell_line_id' and label_organs:
+        if group == 'cell_line_id' and self.__detailed:
             fig.subplots_adjust(bottom=0.1)
 
             # Create a separate x-axis at the top for organ labels

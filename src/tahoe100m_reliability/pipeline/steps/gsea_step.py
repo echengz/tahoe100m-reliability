@@ -154,9 +154,6 @@ class GseaStep(BaseSystematicStep):
         gene_symbols,
     ):
         """Runs GSEA on the specific axis for specified conditions."""
-        # filter to just 5.0 dosages for exploratory testing
-        conds = [c for c in conds if c.endswith('|5.0')]
-
         rel_weights = np.asarray([weights[c] for c in conds], dtype=np.float64)
         rel_deltas = np.stack([deltas[c] for c in conds]).astype(np.float64)
         shared = np.average(rel_deltas, axis=0, weights=rel_weights)

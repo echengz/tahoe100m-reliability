@@ -265,7 +265,7 @@ class GSEAInfluenceFigures:
         title: str,
         pathways: list[str],
         colors: dict,
-        fontsize: int = 8.5,
+        fontsize: int = 9,
     ) -> None:
         """Add a pathway legend to an individual subplot."""
         legend_elements = []
