@@ -97,6 +97,7 @@ def compute_split_half_reliability(
     n_half_grid_feasible,
     n_repeats,
     task_seed,
+    use_old_sampling: bool = False  # for regression testing
 ) -> list[dict[str, Any]]:
     """
     Compute pearson split-half reliability for one (context, perturbation) condition.
@@ -138,13 +139,25 @@ def compute_split_half_reliability(
             deltas_2 = np.empty((n_repeats, n_genes), dtype=np.float32)
 
             for r in range(n_repeats):
-                perm_stim = rng.choice(n_stim, size=2 * n, replace=False)
-                half_A = perm_stim[:n]
-                half_B = perm_stim[n:]
+                # for regression testing, want to use the old sampling method
+                # to ensure consistent behavior with the previously seeded behavior
+                # in terms of actual sampling they are equivalent
+                if use_old_sampling:
+                    perm_stim = rng.permutation(n_stim)
+                    half_A = perm_stim[:n]
+                    half_B = perm_stim[n:2 * n]
 
-                perm_ctrl = rng.choice(n_ctrl, size=2 * n, replace=False)
-                half_C = perm_ctrl[:n]
-                half_D = perm_ctrl[n:]
+                    perm_ctrl = rng.permutation(n_ctrl)
+                    half_C = perm_ctrl[:n]
+                    half_D = perm_ctrl[n:2 * n]
+                else:
+                    perm_stim = rng.choice(n_stim, size=2 * n, replace=False)
+                    half_A = perm_stim[:n]
+                    half_B = perm_stim[n:]
+
+                    perm_ctrl = rng.choice(n_ctrl, size=2 * n, replace=False)
+                    half_C = perm_ctrl[:n]
+                    half_D = perm_ctrl[n:]
 
                 deltas_1[r] = X_stim[half_A].mean(axis=0) - X_ctrl[half_C].mean(axis=0)
                 deltas_2[r] = X_stim[half_B].mean(axis=0) - X_ctrl[half_D].mean(axis=0)

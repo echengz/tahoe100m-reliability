@@ -54,7 +54,7 @@ class RegressionSystematicStep(SystematicStep):
 
         self.mode_mapping = {
             # wei et al did apply cp10k, so just call it that for now
-            'cp10k': DeltaPMode(reliability_dir, reliability_dir / 'delta_p')
+            'cp10k': DeltaPMode(reliability_dir, 'delta_p')
         }
         self.clusters = None
 

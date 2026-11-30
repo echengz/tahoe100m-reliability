@@ -4,10 +4,12 @@ accumulate influence scores.
 
 Handles accumulation by gene and GSEA pathways.
 """
+import logging
 import numpy as np
 import pandas as pd
 
 from pathlib import Path
+from scipy.stats import spearmanr
 from typing import Any
 
 from tahoe100m_reliability.lib.analysis.compute_systematic import (
@@ -17,6 +19,7 @@ from tahoe100m_reliability.lib.analysis.compute_systematic import (
 from tahoe100m_reliability.lib.ingest.intermediate_loaders import load_gene_ids
 
 SPECIFICITY_THRESH = 0.5
+log = logging.getLogger(__name__)
 
 
 class InfluenceAccumulator:
@@ -26,6 +29,10 @@ class InfluenceAccumulator:
         'positive_influence',
         'total_influence',
         'total_influence_abs',
+        'delta_p_magnitude_total',
+        'delta_p_magnitude_total_abs',
+        'delta_p_magnitude_total_pos',
+        'delta_p_magnitude_total_neg',
     ]
 
     ACCUM_FIELDS_INT: list[str] = [
@@ -73,6 +80,7 @@ class InfluenceAccumulator:
     def accumulate(
         self,
         influences: np.ndarray,
+        delta_p: np.ndarray,
         valid: np.ndarray,
         frac_systematic: float,
     ) -> None:
@@ -124,6 +132,14 @@ class InfluenceAccumulator:
         self['categorical_change_towards_specific'][idx] += specific
         self['categorical_change_neutral'][idx] += neutral
         del inf
+
+        # delta_p magnitudes
+        dp = delta_p[idx]
+        self['delta_p_magnitude_total'][idx] += dp
+        self['delta_p_magnitude_total_abs'][idx] += np.abs(dp)
+        self['delta_p_magnitude_total_pos'][idx] += np.maximum(dp, 0)
+        self['delta_p_magnitude_total_neg'][idx] += np.minimum(dp, 0)
+        del dp
 
     def get_accumulation(self) -> dict[str, Any]:
         """Get accumulation results by gene group."""
@@ -195,6 +211,12 @@ class InfluenceAccumulatorHandler:
             'mean_negative_influence': (
                 influence['negative_influence'] / num_negative_instances
                 if num_negative_instances else 0
+            ),
+            'mean_delta_p': (
+                influence['delta_p_magnitude_total'] / num_instances
+            ),
+            'mean_abs_delta_p': (
+                influence['delta_p_magnitude_total_abs'] / num_instances
             )
         })
 
@@ -202,12 +224,26 @@ class InfluenceAccumulatorHandler:
         summary.update(influence)
         return summary
 
+    def report_spearman(self, data: pd.DataFrame, report_correlation_label: str) -> None:
+        if len(data) >= 3:
+            rho, pvalue = spearmanr(
+                data["mean_abs_influence"],
+                data["mean_abs_delta_p"],
+            )
+            log.info(
+                f"{report_correlation_label} Spearman: rho={rho:.4f}, "
+                f"pvalue={pvalue:.4g}, n={len(data)}"
+            )
+        else:
+            log.info(f"{report_correlation_label} Spearman: insufficient observations")
+
     def summarize_accumulation(
         self,
         influences: dict,
         extra_fields: dict | None = None,
         n_groups: int | None = None,
-        outfile: Path | None = None
+        outfile: Path | None = None,
+        report_correlation_label: str | None = None
     ) -> pd.DataFrame:
         """Summarize the given accumulation of influences."""
         summary = []
@@ -219,6 +255,31 @@ class InfluenceAccumulatorHandler:
             summary.append(row)
 
         df = pd.DataFrame(summary)
+
+        # compute correlation between the mean abs influence and delta_p magnitude
+        if report_correlation_label is not None:
+            required = {"mean_abs_influence", "mean_abs_delta_p"}
+
+            if required.issubset(df.columns):
+                valid = (
+                    df[list(required)]
+                    .replace([np.inf, -np.inf], np.nan)
+                    .dropna()
+                )
+
+                # All genes
+                self.report_spearman(valid, f"{report_correlation_label} (all genes)")
+
+                # Look at specific subsets
+                for size in [10, 100, 200, 500, 1000, 2000, 5000]:
+                    top_genes = valid.nlargest(
+                        size,
+                        "mean_abs_influence",
+                    )
+                    self.report_spearman(
+                        top_genes,
+                        f"{report_correlation_label} (top {size} influence genes)",
+                    )
 
         # if specified, only keep the largest groups by mean_abs_influence
         if n_groups:
@@ -313,7 +374,7 @@ class GeneInfluenceAccumulatorHandler(InfluenceAccumulatorHandler):
         )
 
         gene_accumulator = self.gene_accumulators[mode][(cell_line_id, moa)]
-        gene_accumulator.accumulate(influences, valid, frac_systematic)
+        gene_accumulator.accumulate(influences, delta_p, valid, frac_systematic)
 
     def finalize_influence(self, mode: str) -> None:
         """Finalize by gene for each cell line and across all cell lines.
@@ -393,7 +454,7 @@ class GeneInfluenceAccumulatorHandler(InfluenceAccumulatorHandler):
                 df = self.summarize_accumulation(
                     gene_influences,
                     extra_fields={group_name: group},
-                    n_groups=n_per_group
+                    n_groups=n_per_group,
                 )
                 top_genes.append(df)
 
@@ -426,7 +487,8 @@ class GeneInfluenceAccumulatorHandler(InfluenceAccumulatorHandler):
             self.summarize_accumulation(
                 global_gene_influences,
                 n_groups=n_per_global,
-                outfile=output_dir / f'systema_{mode}_top{n_per_global}_global_{self.cur_time}.csv'
+                outfile=output_dir / f'systema_{mode}_top{n_per_global}_global_{self.cur_time}.csv',
+                report_correlation_label="Global"
             )
             del global_gene_influences
 
@@ -591,7 +653,7 @@ class GSEAInfluenceAccumulatorHandler(InfluenceAccumulatorHandler):
             influences, valid = compute_pathway_influences(
                 pathway_masks, delta_p, delta_avg, working_results, frac_systematic
             )
-            gsea_global_accumulator.accumulate(influences, valid, frac_systematic)
+            gsea_global_accumulator.accumulate(influences, delta_p, valid, frac_systematic)
 
         # GSEA accumulation - MOA
         gsea_moa_accumulator = self.moa_shared_accumulators[mode].get((cell_line_id, moa))
@@ -601,7 +663,7 @@ class GSEAInfluenceAccumulatorHandler(InfluenceAccumulatorHandler):
             influences, valid = compute_pathway_influences(
                 pathway_masks, delta_p, delta_avg, working_results, frac_systematic
             )
-            gsea_moa_accumulator.accumulate(influences, valid, frac_systematic)
+            gsea_moa_accumulator.accumulate(influences, delta_p, valid, frac_systematic)
 
     def finalize_influence(self, mode: str) -> None:
         """Finalize and clean up accumulators for the given cell line and mode for
