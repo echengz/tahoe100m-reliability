@@ -465,7 +465,7 @@ class SystematicInfluenceStep(SystematicStep):
             self.gene_metadata,
             self.output_dir,
             self.cur_time,
-        )
+        ) if gsea_dir else None
 
     @classmethod
     def create_from_args(cls, args: argparse.Namespace) -> "SystematicInfluenceStep":
@@ -514,6 +514,9 @@ class SystematicInfluenceStep(SystematicStep):
         moa = self.drug_to_moa.get(drug, 'unclear')
 
         for handler in [self.gene_influences, self.gsea_influences]:
+            if handler is None:
+                continue
+
             # if encountering new mode/cell line combo, add accumulators for it
             handler.ensure_exists(mode, cell_line_id, moa, self.ctrl_gene_expressions_dir)
 
@@ -712,5 +715,8 @@ class SystematicInfluenceStep(SystematicStep):
         self.__summarize_merged_results(mode, ds_name, merged_df)
 
         # summarize influence scores
-        self.gene_influences.finalize_influence(mode)
-        self.gsea_influences.finalize_influence(mode)
+        for handler in [self.gene_influences, self.gsea_influences]:
+            if handler is None:
+                continue
+
+            handler.finalize_influence(mode)

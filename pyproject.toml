@@ -25,6 +25,7 @@ dependencies = [
 [project.scripts]
 tahoe100m-reliability = "tahoe100m_reliability.bin.entrypoint:main"
 quantify-genes = "tahoe100m_reliability.bin.scripts.quantify_genes:main"
+quantify-gene-magnitude = "tahoe100m_reliability.bin.scripts.quantify_gene_magnitude:main"
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
